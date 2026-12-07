@@ -93,16 +93,25 @@ frames). For comparison, fitting only the base and tool frames gives 17.2 mm and
   the base and tool frames absorb `offsetRZ_j0` and `offsetRX_j5`), not
   `full_params`, which would overfit. The residual is still ~14 mm, so the
   measurement noise or an unmodelled error dominates.
-- **`--update-model` exports a wrong URDF for j2, j3 and j4.** This is a bug in
-  the core library, not in this example. The calibration applies each joint
-  offset along the joint's own axis (`calibration_tools.py` multiplies by
-  `_axis_sign`, #205), but `urdf_exporter.py` writes the raw value into
-  `<origin rpy>` with no axis sign. j2 (`-Y`), j3 (`-X`) and j4 (`-Y`) have
-  negative axes here, so their exported offsets have the wrong sign. Checked
-  against the measured poses: the calibrated model gives 13.8 mm / 0.40 deg, the
-  exported URDF with the same frames gives 41 mm / 6.5 deg, and flipping the
-  sign of the j2-j4 offsets restores 13.80 mm / 0.399 deg. The built-in
-  "URDF export consistency check" does not catch it (it compares the nominal and
-  exported URDF, which differ by the size of the correction, ~31 mm here).
-  UR10 has positive axes on every joint, so it is unaffected. Do not use an
-  exported `kinetik_modified_*.urdf` until this is fixed in core.
+- **`--update-model` and the deploy YAML need a core with the axis-sign fix.**
+  figaroh 1.2.1 and earlier export wrong offsets for j2, j3 and j4. The
+  calibration applies each joint offset along the joint's own axis
+  (`calibration_tools.py` multiplies by `_axis_sign`, #205), but the URDF and
+  PAL YAML exporters wrote the raw value into the origin with no axis sign.
+  j2 (`-Y`), j3 (`-X`) and j4 (`-Y`) have negative axes here, so their exported
+  offsets had the wrong sign. Against the measured poses, the calibrated model
+  gives 13.8 mm / 0.40 deg and the exported URDF with the same frames gave
+  41 mm / 6.5 deg. The built-in "URDF export consistency check" does not catch
+  it: it compares the nominal and exported URDF, which differ by the size of the
+  correction (~31 mm here). UR10 has positive axes on every joint and is
+  unaffected.
+  - **Status:** both exporters now apply the axis sign in the core `devel`
+    working copy used for this port, with a regression test
+    (`tests/unit/test_export_joint_offset_axis_sign.py`). It is not in a
+    released version yet, so do not use an exported `kinetik_modified_*.urdf` or
+    `master_calibration*.yaml` from an older core.
+  - **Check your core:** `python -c "import figaroh.tools.urdf_exporter as u;
+    print(hasattr(u, '_joint_offset_axis_sign'))"` prints `True` once the fix
+    is present (a private name, only a quick check). With it, the exported URDF
+    and the YAML deltas, applied with the estimated base and tool frames, both
+    reproduce the calibration (13.80 mm / 0.399 deg, checked).
