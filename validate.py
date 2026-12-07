@@ -91,6 +91,14 @@ EXAMPLE_SCRIPTS = {
         ("backlash_study.py", 300, False, ["--archive", "--no-plot"]),
         ("optimal_trajectory.py", 600, True),
     ],
+    "kinetik": [
+        (
+            "calibration.py",
+            120,
+            False,
+            ["--calibrate-only", "--no-plot", "--html-report"],
+        ),
+    ],
     "talos": [
         (
             "calibration_upperbody.py",

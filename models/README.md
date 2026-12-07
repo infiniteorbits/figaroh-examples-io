@@ -46,6 +46,7 @@ fetch, and run `python -m pytest tests/test_robot_geometry.py`.
 | `realsense2_description` | Apache-2.0 (`package.xml`) | UR10 camera |
 | `tiago_pro_description`, `tiago_pro_head_description`, `omni_base_description`, `pal_sea_arm_description`, `pal_pro_gripper_description`, `pal_urdf_utils` | Apache-2.0 (LICENSE) | TIAGo Pro scripts |
 | `pal_atc_description` | none recorded | TIAGo Pro scripts |
+| `kinetik_description` | none recorded (ported from the endurance_calib `space_arm_v3` model; only the STL meshes the URDF uses) | KINETIK docking arm |
 
 "None recorded" means the vendored copy carries no LICENSE file or licence
 tag, so its redistribution terms are not established here.

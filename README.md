@@ -70,6 +70,7 @@ explains each step; `examples/tiago` has the same workflow on real data.
 | [TALOS](examples/talos/README.md) | Torso–arm calibration | Real |
 | [TALOS table contact](examples/talos_table_contact/README.md) | Whole-body leg–torso–arm calibration from contact with one plane, no external metrology | Real (held out by day) and simulated |
 | [Staubli TX40](examples/staubli_tx40/README.md) | Identification | Recorded logs, no separate validation set |
+| [KINETIK](examples/kinetik/README.md) | Calibration of the 6-joint docking arm | Real (GMV ground test, 16 poses, no separate validation set) |
 | [SO-101](examples/so101/README.md) | Identification of gravity and friction from servo current, deployed to [soarm_sdk](https://github.com/thanhndv212/soarm_sdk) | Simulated, with held-out split |
 
 The [data inventory](docs/data-inventory.md) lists every data file with its

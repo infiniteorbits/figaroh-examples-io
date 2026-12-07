@@ -1,0 +1,69 @@
+# KINETIK arm (endurance docking arm): geometric calibration from the GMV
+# ground-test data. Calibration only; identification and optimal design are
+# disabled because no torque / trajectory data has been validated.
+
+extends: "../../templates/manipulator_robot.yaml"
+
+robot:
+  name: "kinetik"
+  description: "KINETIK 6-joint docking arm on the Endurance platform"
+
+  properties:
+    joints:
+      # EXACT names from the URDF (printed by Pinocchio's model.names).
+      active_joints: ["j0", "j1", "j2", "j3", "j4", "j5"]
+      joint_limits:
+        # rad, [min, max] per joint, flattened. Placeholder +-2*pi: the real
+        # arm joints are continuous and the URDF limits are only there so that
+        # Pinocchio gives nq == nv.
+        position: [-6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283]
+
+tasks:
+  calibration:
+    enabled: true
+
+    parameters:
+      # 16 poses x 6 DOF = 96 equations. full_params would add ~6 params per
+      # joint and overfit; fit the 6 joint offsets (+ base and tool frames).
+      calibration_level: "joint_offset"
+      estimation:
+        method: structural
+      include_non_geometric: false
+      outlier_threshold: 0.1   # m; GMV data has ~17 mm rms after a rigid frame fit
+
+    kinematics:
+      base_frame: "base"       # arm base link (the GMV 'arm frame')
+      tool_frame: "gripper"    # frame whose pose the GMV measurement gives
+
+    measurements:
+      markers:
+        - name: "gripper_marker"
+          reference_joint: "j5"
+          measurable_dof: [true, true, true, true, true, true]
+          sensor_type: "other"
+
+      poses:
+        # Not used as start values: the library derives a closed-form base/tool
+        # guess itself (a rigid fit gives base ~ yaw 180 deg, so zeros are fine here).
+        base_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        tool_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    data:
+      source_file: "data/calibration.csv"
+      # No independent acquisition exists. Empty falls back to the calibration
+      # data with a warning, so the validation verdict is NOT independent.
+      validation_data_file: ""
+      sample_configurations_file: ""
+      number_of_samples: 16
+
+  identification:
+    enabled: false
+  optimal_configuration:
+    enabled: false
+  optimal_trajectory:
+    enabled: false
+
+environment:
+  working_directory: "."
+  data_directory: "data"
+  results_directory: "results"
