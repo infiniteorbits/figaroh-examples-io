@@ -10,11 +10,11 @@ Per seed (detection noise only, camera start disturbance off, file intrinsics + 
     fig_mc2_full  like fig_mc2_known but calibration_level full_params (all six placement parameters per joint: a model
                   about as large as endurance_calib's; tests whether model size explains the gaps); fig_mc1_full likewise
     seq_mc2       endurance_calib sequential.py as is (min_cams 2)
-    seq_mc1       sequential.py with min_cams forced to 1 (tools/run_baseline.py)
+    seq_mc1       sequential.py with min_cams forced to 1 (tools/figaroh/run_baseline.py)
     comb          endurance_calib combined.py as is (min_cams 1)
 
 The score is endurance_calib's EE score (ee_pos_mm + ee_rot_mm, gripper EE at the four ARM_POSES against the GT
-arm model): the pipelines' own results line for seq / comb, tools/evaluate_urdf.py for the FIGAROH URDFs (checked
+arm model): the pipelines' own results line for seq / comb, tools/figaroh/evaluate_urdf.py for the FIGAROH URDFs (checked
 equal to get_ee_err on joint offset errors). The "no per-image joint deltas" variant is not a separate case here:
 with --encoder-precision 0 --link-position-noise 0 sequential already fits none. It becomes one with arm noise.
 
@@ -85,7 +85,7 @@ DEFAULT_DATA = [
 
 def run_endurance(script: str, args: list[str], log: Path) -> None:
     env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
-    cmd = [rc.endurance_python(), str(rc.endurance_root() / "tools" / script), *args]
+    cmd = [rc.endurance_python(), str(rc.endurance_root() / "tools" / "figaroh" / script), *args]
     with open(log, "w") as f:
         proc = subprocess.run(cmd, cwd=rc.endurance_root(), env=env, stdout=f, stderr=subprocess.STDOUT)
     if proc.returncode != 0:

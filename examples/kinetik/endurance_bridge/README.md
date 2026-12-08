@@ -4,16 +4,16 @@ Calibrates the KINETIK arm in FIGAROH from the plate poses of endurance_calib's 
 can be scored with endurance_calib's own EE score next to its `sequential` / `combined` pipelines.
 
 ```
-endurance_calib/tools/dump_plate_poses.py   plate poses (CSV) + joint angles
+endurance_calib/tools/figaroh/dump_plate_poses.py   plate poses (CSV) + joint angles
         -> run_calibration.py               FIGAROH calibration, export calibrated URDF
-        -> endurance_calib/tools/evaluate_urdf.py   EE score (ee_pos_mm, ee_rot_mm) vs the GT arm model
+        -> endurance_calib/tools/figaroh/evaluate_urdf.py   EE score (ee_pos_mm, ee_rot_mm) vs the GT arm model
 ```
 
 ## Run
 
 ```bash
 # 1. in endurance_calib (its conda env): plate poses of marker ID 11, detection noise only
-python tools/dump_plate_poses.py --indir autogen/pipeline/pkgcheck_metalphoto/pool \
+python tools/figaroh/dump_plate_poses.py --indir autogen/pipeline/pkgcheck_metalphoto/pool \
     --cameras OS_WAC_1_srspp OS_WAC_2_srspp OS_WAC_3_srspp --K-guesses 1000 1024 1000 1024 1000 1024 \
     --gt-detections --noise-seed 1 --file-intrinsics --file-extrinsics --marker-mode 3 --detector patched \
     --detection-only --out <dump>
@@ -54,7 +54,7 @@ conda run -n figaroh python endurance_bridge/run_matrix.py --out <dir> \
 - `--data-args ...`: replace the dataset / pipeline arguments (give last).
 - Cases: `fig_mc{2,1}_{free,known}` (joint_offset, >= 2 / >= 1 cameras, tool fitted / identity), `fig_mc{2,1}_full`
   (full_params, tool identity), `seq_mc2`, `seq_mc1` (sequential, min_cams 2 / forced 1), `comb`, `comb_nd`, `comb_np`.
-- The endurance_calib side runs through `endurance_calib/tools/run_baseline.py` (`--detection-only`, `--min-cams`,
+- The endurance_calib side runs through `endurance_calib/tools/figaroh/run_baseline.py` (`--detection-only`, `--min-cams`,
   `--encoder-noise`, `--start-noise`, `--no-start-prior`), so the baselines get the same noise settings as the dump.
 - Outputs: `<out>/matrix.md` (table), `matrix.json`, `setup.json`, per-seed folders with dumps, logs, URDFs.
 

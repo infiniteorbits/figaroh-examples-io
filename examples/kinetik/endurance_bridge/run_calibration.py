@@ -1,12 +1,12 @@
 """KINETIK calibration on endurance_calib plate poses, then export + score. One call per case.
 
-Input is the CSV written by endurance_calib's tools/dump_plate_poses.py (x1..phiz1 = plate pose in the endurance
+Input is the CSV written by endurance_calib's tools/figaroh/dump_plate_poses.py (x1..phiz1 = plate pose in the endurance
 world frame, RPY; j0..j5 = joint angles). Steps:
 
   1. generate a per-run config (config/kinetik_endurance_id11_config.yaml, flattened, with the CSV and sample count)
   2. FIGAROH calibration (known base frame `endurance`; tool frame free or known)
   3. export the calibrated URDF (joint offsets, figaroh.tools.urdf_exporter.export_urdf)
-  4. optionally score it with endurance_calib's EE score (tools/evaluate_urdf.py, run in its conda env)
+  4. optionally score it with endurance_calib's EE score (tools/figaroh/evaluate_urdf.py, run in its conda env)
 
 Everything lands in --out: config.yaml, result.json, <urdf stem>_calibrated.urdf, score.json (with --score).
 
@@ -97,7 +97,7 @@ def endurance_root() -> Path:
     if "ENDURANCE_CALIB" in os.environ:
         return Path(os.environ["ENDURANCE_CALIB"]).expanduser()
     repo = HERE.parents[4] if len(HERE.parents) > 4 else None
-    if repo is not None and (repo / "tools" / "evaluate_urdf.py").exists():
+    if repo is not None and (repo / "tools" / "figaroh" / "evaluate_urdf.py").exists():
         return repo
     return Path("~/endurance_calib").expanduser()
 
@@ -114,7 +114,7 @@ def endurance_python() -> str:
 
 def score(res: dict, out: Path, marker_id: int) -> dict:
     cmd = [
-        endurance_python(), str(endurance_root() / "tools" / "evaluate_urdf.py"),
+        endurance_python(), str(endurance_root() / "tools" / "figaroh" / "evaluate_urdf.py"),
         "--urdf", res["urdf"], "--frame", "gripper_aruco", "--root", "endurance", "--base-pose", *["0"] * 6,
         "--tool-pose", *[repr(v) for v in res["tool_pose"]], "--marker-id", str(marker_id), "--json",
     ]
