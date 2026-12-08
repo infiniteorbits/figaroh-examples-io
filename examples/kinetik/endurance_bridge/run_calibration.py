@@ -36,6 +36,7 @@ if str(SUBMODULE_ROOT) not in sys.path:
 sys.path.insert(0, str(HERE))
 
 from examples.kinetik.utils.kinetik_tools import KinetikCalibration  # noqa: E402
+from figaroh.calibration.calibration_tools import calc_updated_fkm  # noqa: E402
 from figaroh.tools.robot import load_robot  # noqa: E402
 from make_start_urdf import perturb_urdf  # noqa: E402
 from figaroh.utils.config_parser import UnifiedConfigParser  # noqa: E402
@@ -44,6 +45,51 @@ from figaroh.tools.urdf_exporter import export_urdf  # noqa: E402
 BASE_CONFIG = KINETIK / "config" / "kinetik_endurance_id11_config.yaml"
 NOMINAL_URDF = KINETIK / "urdf" / "kinetik.urdf"
 TOOL_NAMES = ["pEEx_1", "pEEy_1", "pEEz_1", "phiEEx_1", "phiEEy_1", "phiEEz_1"]
+
+
+class WhitenedKinetik(KinetikCalibration):
+    """KinetikCalibration with per-sample whitened residuals (--whiten corner | cov), our own subclass (figaroh-plus' own whitening
+    takes one sigma per component and an orthonormal per-sample rotation, no per-sample variances).
+
+    cost_function returns L_i r_i for each sample i, r_i = the body-frame SE(3) log-map residual [dp (m), eps (rad)] of
+    BaseCalibration._compute_logmap_residuals (without KINETIK's fixed weights 1.0 / 0.5: L_i replaces them). whiten_L = (n, 6, 6).
+    Left as None the stock cost function runs."""
+    whiten_L = None
+
+    def cost_function(self, var):
+        if self.whiten_L is None:
+            return super().cost_function(var)
+        PEEe = calc_updated_fkm(self.model, self.data, var, self.q_measured, self.calib_config)
+        raw = self._compute_logmap_residuals(self.PEE_measured, PEEe)
+        r = np.asarray(raw).reshape(6, -1).T  # (n, 6), DOF-major flat -> per sample
+        return np.einsum("nij,nj->ni", self.whiten_L, r).T.ravel()
+
+
+def whitening_matrices(mode: str, dump: Path, n: int) -> np.ndarray:
+    """(n, 6, 6) matrices L_i with ||L_i r_i||^2 the weighted squared residual of sample i.
+    corner: constant L = A^1/2, A = 1/4 sum_k G_k^T G_k, G_k = [I, -[r_k]x] (r_k = the plate corners in the plate frame, which is the pose frame
+            and NOT centred on the corners, hence the position / rotation coupling): ||L [dp; eps]||^2 = 1/4 sum_k |dp + eps x r_k|^2 =
+            the squared distance of the four plate corners (to first order) / 4, the cost endurance_calib's kinematics stage
+            minimises (equal weights on every corner coordinate); no per-frame information.
+    cov:    L_i = ref * C_i^-1, C_i C_i^T = the frame's pose covariance of the extrinsics solve (dump_plate_poses.py,
+            plate_cov_id<ID>.npy, same body-frame coordinates as the residual); ref = median over the frames of the rms position std,
+            so the whitened position residuals stay on a metre scale (the fit is scale invariant)."""
+    if mode == "corner":
+        corners = np.array(json.loads((dump / "plate_poses_id11.json").read_text())["plate_corners"])
+        A = np.zeros((6, 6))
+        for r in corners:
+            Gk = np.hstack((np.eye(3), -np.array([[0, -r[2], r[1]], [r[2], 0, -r[0]], [-r[1], r[0], 0]])))
+            A += Gk.T @ Gk / len(corners)
+        w, V = np.linalg.eigh(A)
+        L = V @ np.diag(np.sqrt(w)) @ V.T
+        return np.broadcast_to(L, (n, 6, 6)).copy()
+    if mode == "cov":
+        cov = np.load(dump / "plate_cov_id11.npy")
+        assert len(cov) == n, f"{len(cov)} covariances for {n} samples"
+        chol = np.linalg.cholesky(cov)
+        ref = np.median(np.sqrt(np.trace(cov[:, :3, :3], axis1=1, axis2=2) / 3))
+        return ref * np.linalg.inv(chol)
+    raise ValueError(mode)
 
 
 def write_run_config(out: Path, csv: Path, n_samples: int, level: str) -> Path:
@@ -57,16 +103,19 @@ def write_run_config(out: Path, csv: Path, n_samples: int, level: str) -> Path:
     return path
 
 
-def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_offset", start_factor: float | None = None) -> dict:
+def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_offset", start_factor: float | None = None,
+              whiten: str | None = None) -> dict:
     n_samples = len(np.atleast_2d(np.genfromtxt(csv, delimiter=",", skip_header=1)))
     config = write_run_config(out, csv, n_samples, level)
     if start_factor is not None:  # nominal model = the disturbed start of endurance_calib's arm fit (link lengths)
         urdf = perturb_urdf(urdf, start_factor, out / f"{urdf.stem}_start.urdf")
     robot = load_robot(str(urdf), package_dirs=str(SUBMODULE_ROOT / "models"), load_by_urdf=True)
-    calib = KinetikCalibration(robot, str(config))
+    calib = WhitenedKinetik(robot, str(config))
     calib.calib_config["known_baseframe"] = True
     calib.calib_config["known_tipframe"] = tool == "known"
     calib.initialize()
+    if whiten:  # whitening data live next to the CSV (dump_plate_poses.py)
+        calib.whiten_L = whitening_matrices(whiten, csv.parent, calib.calib_config["NbSample"])
     result = calib.solve(plotting=False, enable_logging=False, html_report=False, report=True)
     names = list(calib.calib_config["param_name"])
     params = {n: float(v) for n, v in zip(names, result.x)}
@@ -78,6 +127,7 @@ def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_o
         "csv": str(csv),
         "tool": tool,
         "level": level,
+        "whiten": whiten,
         "start_factor": start_factor,
         "n_samples": n_samples,
         "excluded_samples": [int(i) for i in metrics.get("excluded_samples", [])],
@@ -136,13 +186,16 @@ def main() -> None:
                     help="joint_offset: one offset per joint; full_params: all six placement parameters per joint (a model about as large as endurance_calib's)")
     ap.add_argument("--start-factor", type=float, default=None,
                     help="start from the disturbed arm of endurance_calib (start_factor of the dump JSON): link lengths x factor, see make_start_urdf.py")
+    ap.add_argument("--whiten", choices=["corner", "cov"], default=None,
+                    help="whiten the pose residuals (WhitenedKinetik): corner = endurance_calib's plate-corner cost, cov = per-frame pose covariance "
+                         "from the dump (needs plate_cov_id11.npy next to the CSV, written by tools/figaroh/dump_plate_poses.py)")
     ap.add_argument("--urdf", type=Path, default=NOMINAL_URDF, help="nominal URDF (default: the kinetik example's)")
     ap.add_argument("--score", action="store_true", help="score the calibrated URDF with endurance_calib's EE score")
     ap.add_argument("--marker-id", type=int, default=11)
     args = ap.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve(), args.level, args.start_factor)
+    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve(), args.level, args.start_factor, args.whiten)
     if args.score:
         res["score"] = score(res, args.out.resolve(), args.marker_id)
     (args.out / "result.json").write_text(json.dumps(res, indent=1))

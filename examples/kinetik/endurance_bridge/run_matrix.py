@@ -55,6 +55,15 @@ FIG_CASES = {
     "fig_mc2_full": (2, "known", "full_params"),
     "fig_mc1_full": (1, "known", "full_params"),
 }
+# whitened FIGAROH cases (--whiten): name -> (min_cams of the dump, tool transform, calibration level, whitening). Same model as fig_mc*_full;
+# corner = constant weights of endurance_calib's plate-corner cost, cov = per-frame pose covariance of its extrinsics solve (run_calibration.py).
+# They read their own dumps (dump_mc<N>_cov, with the covariance file, see tools/figaroh/dump_plate_poses.py), same poses as dump_mc<N>.
+WHITEN_CASES = {
+    "fig_mc2_full_wc": (2, "known", "full_params", "corner"),
+    "fig_mc1_full_wc": (1, "known", "full_params", "corner"),
+    "fig_mc2_full_wcov": (2, "known", "full_params", "cov"),
+    "fig_mc1_full_wcov": (1, "known", "full_params", "cov"),
+}
 # endurance_calib cases: name -> (pipeline, min_cams override, extra run_baseline.py arguments)
 BASE_CASES = {
     "seq_mc2": ("sequential", None, []),
@@ -105,11 +114,11 @@ def baseline_case(seed: int, d: Path, data: list[str], case: str, flags: list[st
     return {"n": int(line["n_images"]), "ee_pos_mm": t["ee_pos_mm"], "ee_rot_mm": t["ee_rot_mm"]}
 
 
-def figaroh_case(seed: int, d: Path, dump: Path, tool: str, level: str, start: bool) -> dict:
+def figaroh_case(seed: int, d: Path, dump: Path, tool: str, level: str, start: bool, whiten: str | None = None) -> dict:
     csv = dump / "calibration_id11.csv"
     factor = json.loads((dump / "plate_poses_id11.json").read_text())["start_factor"] if start else None
     with open(d / "run.log", "w") as f, contextlib.redirect_stdout(f):
-        res = rc.calibrate(csv, d, tool, rc.NOMINAL_URDF, level, factor)
+        res = rc.calibrate(csv, d, tool, rc.NOMINAL_URDF, level, factor, whiten)
         sc = rc.score(res, d, 11)
     t = sc["score_terms"]
     return {"n": res["n_samples"], "excluded": len(res["excluded_samples"]), "n_params": len(res["param_names"]), "ee_pos_mm": t["ee_pos_mm"],
@@ -117,14 +126,17 @@ def figaroh_case(seed: int, d: Path, dump: Path, tool: str, level: str, start: b
 
 
 def dump_case(seed: int, d: Path, data: list[str], min_cams: int, flags: list[str]) -> None:
-    if (d / "calibration_id11.csv").exists():
+    need_cov = d.name.endswith("_cov")
+    if (d / "calibration_id11.csv").exists() and (not need_cov or (d / "plate_cov_id11.npy").exists()):
         return
     args = [*data, "--noise-seed", str(seed), "--detection-only", *flags, "--min-cams", str(min_cams), "--out", str(d)]
     run_endurance("dump_plate_poses.py", args, d.with_suffix(".log"))
 
 
-def run_seed(seed: int, out: Path, data: list[str], scenario: str) -> dict:
+def run_seed(seed: int, out: Path, data: list[str], scenario: str, whiten: bool = False) -> dict:
     flags, start, cases = SCENARIOS[scenario]
+    if whiten:
+        cases = [*cases, *WHITEN_CASES]
     sd = out / f"seed{seed}"
     done: dict = {}
     for case in cases:
@@ -135,12 +147,12 @@ def run_seed(seed: int, out: Path, data: list[str], scenario: str) -> dict:
             done[case] = json.loads(f.read_text())
             continue
         try:
-            if case in FIG_CASES:
-                min_cams, tool, level = FIG_CASES[case]
-                dump = sd / f"dump_mc{min_cams}"
+            if case in FIG_CASES or case in WHITEN_CASES:
+                min_cams, tool, level, *wh = (*FIG_CASES[case], None) if case in FIG_CASES else WHITEN_CASES[case]
+                dump = sd / f"dump_mc{min_cams}{'_cov' if wh[0] else ''}"
                 dump.mkdir(parents=True, exist_ok=True)
                 dump_case(seed, dump, data, min_cams, flags)
-                res = figaroh_case(seed, d, dump, tool, level, start)
+                res = figaroh_case(seed, d, dump, tool, level, start, wh[0])
             else:
                 res = baseline_case(seed, d, data, case, flags)
             res["total"] = res["ee_pos_mm"] + res["ee_rot_mm"]
@@ -175,6 +187,9 @@ def main() -> None:
     ap.add_argument("--sim-compensation", action="store_true",
                     help="pass --sim-compensation to every endurance_calib tool (its SIM-TUNED terms: fitted GT find / dropout model, image lag, "
                          "principal point offset, plate scale; and the combined arm prior is then centred on the disturbed start, not on GT)")
+    ap.add_argument("--whiten", action="store_true",
+                    help="also run the whitened FIGAROH cases (WHITEN_CASES: fig_mc{2,1}_full_wc / _wcov; their dumps carry the pose covariance); "
+                         "existing cases of the folder are kept (resumable), the table / matrix.json then include the new ones")
     ap.add_argument("--seeds", type=int, nargs=2, default=[1, 10], metavar=("FIRST", "LAST"))
     ap.add_argument("--jobs", type=int, default=4, help="seeds in parallel (one thread each); endurance_calib's notes cap parallel jobs at the P-cores (6)")
     ap.add_argument("--data-args", nargs=argparse.REMAINDER, default=None,
@@ -187,12 +202,12 @@ def main() -> None:
     if args.sim_compensation:
         data.append("--sim-compensation")
     seeds = list(range(args.seeds[0], args.seeds[1] + 1))
-    cases = SCENARIOS[args.scenario][2]
+    cases = SCENARIOS[args.scenario][2] + (list(WHITEN_CASES) if args.whiten else [])
     (out / "setup.json").write_text(json.dumps({"scenario": args.scenario, "sim_compensation": args.sim_compensation, "seeds": seeds, "data_args": data, "cases": cases}, indent=1))
 
     results: dict[int, dict] = {}
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        futures = {s: pool.submit(run_seed, s, out, data, args.scenario) for s in seeds}
+        futures = {s: pool.submit(run_seed, s, out, data, args.scenario, args.whiten) for s in seeds}
         for s, fut in futures.items():
             results[s] = fut.result()
             print(f"seed {s} done: " + ", ".join(f"{c}={results[s][c].get('total', float('nan')):.3f}" for c in cases), flush=True)
