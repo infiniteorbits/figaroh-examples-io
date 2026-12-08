@@ -61,7 +61,7 @@ def calibrate(csv: Path, out: Path, tool: str, urdf: Path) -> dict:
     calib.calib_config["known_baseframe"] = True
     calib.calib_config["known_tipframe"] = tool == "known"
     calib.initialize()
-    result = calib.solve(plotting=False, enable_logging=False, html_report=False)
+    result = calib.solve(plotting=False, enable_logging=False, html_report=False, report=True)
     names = list(calib.calib_config["param_name"])
     params = {n: float(v) for n, v in zip(names, result.x)}
     metrics = calib.evaluation_metrics
