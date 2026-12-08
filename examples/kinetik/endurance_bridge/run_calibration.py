@@ -43,19 +43,20 @@ NOMINAL_URDF = KINETIK / "urdf" / "kinetik.urdf"
 TOOL_NAMES = ["pEEx_1", "pEEy_1", "pEEz_1", "phiEEx_1", "phiEEy_1", "phiEEz_1"]
 
 
-def write_run_config(out: Path, csv: Path, n_samples: int) -> Path:
+def write_run_config(out: Path, csv: Path, n_samples: int, level: str) -> Path:
     # the parser resolves a template's own `extends` against the top-level file's directory, so flatten here
     cfg = UnifiedConfigParser(BASE_CONFIG).parse()
     cfg.pop("_metadata", None)
     cfg["tasks"]["calibration"]["data"].update(source_file=str(csv), number_of_samples=n_samples)
+    cfg["tasks"]["calibration"]["parameters"]["calibration_level"] = level
     path = out / "config.yaml"
     path.write_text(yaml.safe_dump(cfg, sort_keys=False))
     return path
 
 
-def calibrate(csv: Path, out: Path, tool: str, urdf: Path) -> dict:
+def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_offset") -> dict:
     n_samples = len(np.atleast_2d(np.genfromtxt(csv, delimiter=",", skip_header=1)))
-    config = write_run_config(out, csv, n_samples)
+    config = write_run_config(out, csv, n_samples, level)
     robot = load_robot(str(urdf), package_dirs=str(SUBMODULE_ROOT / "models"), load_by_urdf=True)
     calib = KinetikCalibration(robot, str(config))
     calib.calib_config["known_baseframe"] = True
@@ -71,6 +72,7 @@ def calibrate(csv: Path, out: Path, tool: str, urdf: Path) -> dict:
     return {
         "csv": str(csv),
         "tool": tool,
+        "level": level,
         "n_samples": n_samples,
         "excluded_samples": [int(i) for i in metrics.get("excluded_samples", [])],
         "param_names": names,
@@ -111,18 +113,20 @@ def main() -> None:
     ap.add_argument("--csv", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--tool", choices=["free", "known"], default="free")
+    ap.add_argument("--level", choices=["joint_offset", "full_params"], default="joint_offset",
+                    help="joint_offset: one offset per joint; full_params: all six placement parameters per joint (a model about as large as endurance_calib's)")
     ap.add_argument("--urdf", type=Path, default=NOMINAL_URDF, help="nominal URDF (default: the kinetik example's)")
     ap.add_argument("--score", action="store_true", help="score the calibrated URDF with endurance_calib's EE score")
     ap.add_argument("--marker-id", type=int, default=11)
     args = ap.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve())
+    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve(), args.level)
     if args.score:
         res["score"] = score(res, args.out.resolve(), args.marker_id)
     (args.out / "result.json").write_text(json.dumps(res, indent=1))
 
-    print(f"\n{res['n_samples']} samples, excluded {res['excluded_samples']}, tool {res['tool']}, exporter axis-sign fix: "
+    print(f"\n{res['n_samples']} samples, excluded {res['excluded_samples']}, tool {res['tool']}, level {res['level']}, exporter axis-sign fix: "
           f"{res['exporter_axis_sign_fix']}")
     print(f"fit residual: {res['pos_rmse_mm']:.3f} mm, {res['orient_rmse_deg']:.4f} deg")
     if "score" in res:

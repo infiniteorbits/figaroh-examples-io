@@ -7,6 +7,8 @@ Per seed (detection noise only, camera start disturbance off, file intrinsics + 
     fig_mc2_known   same, tool transform held at identity
     fig_mc1_free  FIGAROH on the plate poses of all frames incl. single-camera ones (--min-cams 1 in the dump)
     fig_mc1_known   same, tool transform held at identity
+    fig_mc2_full  like fig_mc2_known but calibration_level full_params (all six placement parameters per joint: a model
+                  about as large as endurance_calib's; tests whether model size explains the gaps); fig_mc1_full likewise
     seq_mc2       endurance_calib sequential.py as is (min_cams 2)
     seq_mc1       sequential.py with min_cams forced to 1 (tools/run_baseline.py)
     comb          endurance_calib combined.py as is (min_cams 1)
@@ -40,7 +42,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import run_calibration as rc  # noqa: E402
 
-CASES = ["fig_mc2_free", "fig_mc2_known", "fig_mc1_free", "fig_mc1_known", "seq_mc2", "seq_mc1", "comb"]
+# FIGAROH cases: name -> (min_cams of the dump, tool transform, calibration level)
+FIG_CASES = {
+    "fig_mc2_free": (2, "free", "joint_offset"),
+    "fig_mc2_known": (2, "known", "joint_offset"),
+    "fig_mc1_free": (1, "free", "joint_offset"),
+    "fig_mc1_known": (1, "known", "joint_offset"),
+    "fig_mc2_full": (2, "known", "full_params"),
+    "fig_mc1_full": (1, "known", "full_params"),
+}
+CASES = [*FIG_CASES, "seq_mc2", "seq_mc1", "comb"]
 
 DEFAULT_DATA = [
     "--indir", "autogen/pipeline/pkgcheck_metalphoto/pool",
@@ -71,13 +82,13 @@ def baseline_case(seed: int, d: Path, data: list[str], pipeline: str, min_cams: 
     return {"n": int(line["n_images"]), "ee_pos_mm": t["ee_pos_mm"], "ee_rot_mm": t["ee_rot_mm"]}
 
 
-def figaroh_case(seed: int, d: Path, dump: Path, tool: str) -> dict:
+def figaroh_case(seed: int, d: Path, dump: Path, tool: str, level: str) -> dict:
     csv = dump / "calibration_id11.csv"
     with open(d / "run.log", "w") as f, contextlib.redirect_stdout(f):
-        res = rc.calibrate(csv, d, tool, rc.NOMINAL_URDF)
+        res = rc.calibrate(csv, d, tool, rc.NOMINAL_URDF, level)
         sc = rc.score(res, d, 11)
     t = sc["score_terms"]
-    return {"n": res["n_samples"], "excluded": len(res["excluded_samples"]), "ee_pos_mm": t["ee_pos_mm"],
+    return {"n": res["n_samples"], "excluded": len(res["excluded_samples"]), "n_params": len(res["param_names"]), "ee_pos_mm": t["ee_pos_mm"],
             "ee_rot_mm": t["ee_rot_mm"], "fit_pos_rmse_mm": res["pos_rmse_mm"]}
 
 
@@ -99,12 +110,12 @@ def run_seed(seed: int, out: Path, data: list[str]) -> dict:
             done[case] = json.loads(f.read_text())
             continue
         try:
-            if case.startswith("fig_"):
-                mc, tool = case.split("_")[1:]
-                dump = sd / f"dump_{mc}"
+            if case in FIG_CASES:
+                min_cams, tool, level = FIG_CASES[case]
+                dump = sd / f"dump_mc{min_cams}"
                 dump.mkdir(parents=True, exist_ok=True)
-                dump_case(seed, dump, data, int(mc[2:]))
-                res = figaroh_case(seed, d, dump, tool)
+                dump_case(seed, dump, data, min_cams)
+                res = figaroh_case(seed, d, dump, tool, level)
             elif case == "comb":
                 res = baseline_case(seed, d, data, "combined", None)
             else:
