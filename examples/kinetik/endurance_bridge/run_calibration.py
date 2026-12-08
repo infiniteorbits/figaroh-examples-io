@@ -32,9 +32,11 @@ KINETIK = HERE.parent
 SUBMODULE_ROOT = KINETIK.parents[1]  # contains the `examples` package and `models/`
 if str(SUBMODULE_ROOT) not in sys.path:
     sys.path.insert(0, str(SUBMODULE_ROOT))
+sys.path.insert(0, str(HERE))
 
 from examples.kinetik.utils.kinetik_tools import KinetikCalibration  # noqa: E402
 from figaroh.tools.robot import load_robot  # noqa: E402
+from make_start_urdf import perturb_urdf  # noqa: E402
 from figaroh.utils.config_parser import UnifiedConfigParser  # noqa: E402
 from figaroh.tools.urdf_exporter import export_urdf  # noqa: E402
 
@@ -54,9 +56,11 @@ def write_run_config(out: Path, csv: Path, n_samples: int, level: str) -> Path:
     return path
 
 
-def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_offset") -> dict:
+def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_offset", start_factor: float | None = None) -> dict:
     n_samples = len(np.atleast_2d(np.genfromtxt(csv, delimiter=",", skip_header=1)))
     config = write_run_config(out, csv, n_samples, level)
+    if start_factor is not None:  # nominal model = the disturbed start of endurance_calib's arm fit (link lengths)
+        urdf = perturb_urdf(urdf, start_factor, out / f"{urdf.stem}_start.urdf")
     robot = load_robot(str(urdf), package_dirs=str(SUBMODULE_ROOT / "models"), load_by_urdf=True)
     calib = KinetikCalibration(robot, str(config))
     calib.calib_config["known_baseframe"] = True
@@ -68,11 +72,12 @@ def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_o
     metrics = calib.evaluation_metrics
     overall = metrics["per_dof_stats"]["overall"]
 
-    exported = export_urdf(str(urdf), params, output_path=str(out / f"{urdf.stem}_calibrated.urdf"))
+    exported = export_urdf(str(urdf), params, output_path=str(out / f"{NOMINAL_URDF.stem}_calibrated.urdf"))
     return {
         "csv": str(csv),
         "tool": tool,
         "level": level,
+        "start_factor": start_factor,
         "n_samples": n_samples,
         "excluded_samples": [int(i) for i in metrics.get("excluded_samples", [])],
         "param_names": names,
@@ -115,13 +120,15 @@ def main() -> None:
     ap.add_argument("--tool", choices=["free", "known"], default="free")
     ap.add_argument("--level", choices=["joint_offset", "full_params"], default="joint_offset",
                     help="joint_offset: one offset per joint; full_params: all six placement parameters per joint (a model about as large as endurance_calib's)")
+    ap.add_argument("--start-factor", type=float, default=None,
+                    help="start from the disturbed arm of endurance_calib (start_factor of the dump JSON): link lengths x factor, see make_start_urdf.py")
     ap.add_argument("--urdf", type=Path, default=NOMINAL_URDF, help="nominal URDF (default: the kinetik example's)")
     ap.add_argument("--score", action="store_true", help="score the calibrated URDF with endurance_calib's EE score")
     ap.add_argument("--marker-id", type=int, default=11)
     args = ap.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve(), args.level)
+    res = calibrate(args.csv.resolve(), args.out.resolve(), args.tool, args.urdf.resolve(), args.level, args.start_factor)
     if args.score:
         res["score"] = score(res, args.out.resolve(), args.marker_id)
     (args.out / "result.json").write_text(json.dumps(res, indent=1))
