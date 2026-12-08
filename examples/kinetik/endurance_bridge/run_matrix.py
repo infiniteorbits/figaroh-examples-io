@@ -172,6 +172,9 @@ def main() -> None:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--scenario", choices=list(SCENARIOS), default="detonly",
                     help="detonly: detection noise only; start: + arm start disturbance (link lengths); encoder: + encoder / link noise; armnoise: both")
+    ap.add_argument("--sim-compensation", action="store_true",
+                    help="pass --sim-compensation to every endurance_calib tool (its SIM-TUNED terms: fitted GT find / dropout model, image lag, "
+                         "principal point offset, plate scale; and the combined arm prior is then centred on the disturbed start, not on GT)")
     ap.add_argument("--seeds", type=int, nargs=2, default=[1, 10], metavar=("FIRST", "LAST"))
     ap.add_argument("--jobs", type=int, default=4, help="seeds in parallel (one thread each); endurance_calib's notes cap parallel jobs at the P-cores (6)")
     ap.add_argument("--data-args", nargs=argparse.REMAINDER, default=None,
@@ -180,10 +183,12 @@ def main() -> None:
 
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
-    data = args.data_args or DEFAULT_DATA
+    data = list(args.data_args or DEFAULT_DATA)
+    if args.sim_compensation:
+        data.append("--sim-compensation")
     seeds = list(range(args.seeds[0], args.seeds[1] + 1))
     cases = SCENARIOS[args.scenario][2]
-    (out / "setup.json").write_text(json.dumps({"scenario": args.scenario, "seeds": seeds, "data_args": data, "cases": cases}, indent=1))
+    (out / "setup.json").write_text(json.dumps({"scenario": args.scenario, "sim_compensation": args.sim_compensation, "seeds": seeds, "data_args": data, "cases": cases}, indent=1))
 
     results: dict[int, dict] = {}
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
