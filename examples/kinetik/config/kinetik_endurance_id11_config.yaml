@@ -1,0 +1,69 @@
+# KINETIK arm calibrated against endurance_calib's plate poses (marker ID 11).
+#
+# The measurement is the pose of ID 11's plate in the endurance world frame, which is the URDF root `endurance`
+# (the URDF's own base_to_platform joint is endurance_calib's T_BASE_ARM). The plate frame IS the URDF frame
+# `gripper_aruco` (checked: endurance_calib tools/evaluate_urdf.py --selftest, 0.0000 mm spread).
+#
+# Frames: base_frame is `endurance` and is KNOWN (run_calibration.py sets known_baseframe=True): nothing is
+# estimated for it. The tool transform plate-in-gripper_aruco is estimated by default (--tool free, mirrors
+# endurance_calib's free per-plate twist t6g_11) or held at identity (--tool known).
+#
+# Lives next to kinetik_unified_config.yaml on purpose: the config parser resolves the templates' own `extends`
+# against the top-level file's directory, so it only loads from a directory two levels below examples/examples/.
+# run_calibration.py parses it, sets data.source_file / number_of_samples, and writes the flattened per-run config.
+
+extends: "../../templates/manipulator_robot.yaml"
+
+robot:
+  name: "kinetik"
+  description: "KINETIK arm, endurance_calib plate-pose (ID 11) calibration"
+
+  properties:
+    joints:
+      active_joints: ["j0", "j1", "j2", "j3", "j4", "j5"]
+      joint_limits:
+        # Placeholder +-2*pi, see the kinetik example (the URDF joints are revolute so that nq == nv).
+        position: [-6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283, -6.283, 6.283]
+
+tasks:
+  calibration:
+    parameters:
+      calibration_level: "joint_offset"
+      estimation:
+        method: structural
+      include_non_geometric: false
+      # m. The plate poses carry mm-level detection noise; read "Excluded:" in the run output anyway.
+      outlier_threshold: 0.05
+
+    kinematics:
+      base_frame: "endurance"
+      tool_frame: "gripper_aruco"
+
+    measurements:
+      markers:
+        - name: "plate_id11"
+          reference_joint: "j5"
+          measurable_dof: [true, true, true, true, true, true]
+          sensor_type: "camera"
+
+      poses:
+        base_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        tool_pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+    data:
+      source_file: "UNSET"        # set per run
+      validation_data_file: ""
+      sample_configurations_file: ""
+      number_of_samples: 0        # set per run
+
+  identification:
+    enabled: false
+  optimal_configuration:
+    enabled: false
+  optimal_trajectory:
+    enabled: false
+
+environment:
+  working_directory: "."
+  data_directory: "data"
+  results_directory: "results"
