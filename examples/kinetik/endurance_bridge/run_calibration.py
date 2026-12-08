@@ -12,8 +12,9 @@ Everything lands in --out: config.yaml, result.json, <urdf stem>_calibrated.urdf
 
     conda run -n figaroh python run_calibration.py --csv <dump>/calibration_id11.csv --out <dir> --tool free --score
 
---score needs endurance_calib: ENDURANCE_CALIB (default ~/endurance_calib) and ENDURANCE_PYTHON (default
-~/miniforge3/envs/endurance_calib/bin/python, the interpreter of its conda env).
+--score needs endurance_calib: ENDURANCE_CALIB (default: the superproject this checkout sits in under lib/, else
+~/endurance_calib) and ENDURANCE_PYTHON (default: the endurance_calib conda env next to the running env, else
+~/miniforge3/envs/endurance_calib/bin/python).
 """
 from __future__ import annotations
 
@@ -90,12 +91,25 @@ def calibrate(csv: Path, out: Path, tool: str, urdf: Path, level: str = "joint_o
     }
 
 
-def endurance_python() -> str:
-    return os.environ.get("ENDURANCE_PYTHON", str(Path("~/miniforge3/envs/endurance_calib/bin/python").expanduser()))
-
-
 def endurance_root() -> Path:
-    return Path(os.environ.get("ENDURANCE_CALIB", "~/endurance_calib")).expanduser()
+    """ENDURANCE_CALIB, else the superproject this checkout sits in (lib/figaroh-examples/examples/kinetik/endurance_bridge
+    -> four levels up), else ~/endurance_calib."""
+    if "ENDURANCE_CALIB" in os.environ:
+        return Path(os.environ["ENDURANCE_CALIB"]).expanduser()
+    repo = HERE.parents[4] if len(HERE.parents) > 4 else None
+    if repo is not None and (repo / "tools" / "evaluate_urdf.py").exists():
+        return repo
+    return Path("~/endurance_calib").expanduser()
+
+
+def endurance_python() -> str:
+    """ENDURANCE_PYTHON, else the endurance_calib conda env next to the running interpreter's env, else ~/miniforge3."""
+    if "ENDURANCE_PYTHON" in os.environ:
+        return os.environ["ENDURANCE_PYTHON"]
+    sibling = Path(sys.executable).resolve().parents[2] / "endurance_calib" / "bin" / "python"  # <envs>/<this env>/bin/python
+    if sibling.exists():
+        return str(sibling)
+    return str(Path("~/miniforge3/envs/endurance_calib/bin/python").expanduser())
 
 
 def score(res: dict, out: Path, marker_id: int) -> dict:

@@ -384,7 +384,7 @@ def _run_calibration(
     Returns (result_vector, param_names, saved_path) where *saved_path*
     is the timestamped .npz path.
     """
-    kinetik = load_robot(urdf_path, package_dirs="../../models", load_by_urdf=True)
+    kinetik = load_robot(urdf_path, package_dirs=str(Path(__file__).resolve().parents[2] / "models"), load_by_urdf=True)
     kinetik_calib = KinetikCalibration(kinetik, config_path)
     kinetik_calib.calib_config["known_baseframe"] = False
     kinetik_calib.calib_config["known_tipframe"] = False
